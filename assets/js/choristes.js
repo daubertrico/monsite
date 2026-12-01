@@ -7,6 +7,9 @@
   // (La Voix Libre / SOUL / Archives) dépend du sous-dossier Drive dans
   // lequel elle se trouve, voir visible_lavoixlibre/visible_soul ci-dessous.
   const MATERIEL_MANIFEST = 'data/partitions.json';
+  // Chansons ajoutées à la main, indépendamment du Drive (même format que
+  // partitions.json). Jamais touché par la synchro ; fusionné à l'affichage.
+  const MATERIEL_MANUEL = 'data/partitions-manuelles.json';
   const OSMD_SCRIPT_URL = 'https://cdn.jsdelivr.net/npm/opensheetmusicdisplay@1.8.4/build/opensheetmusicdisplay.min.js';
   const SOUNDFONT_SCRIPT_URL = 'https://cdn.jsdelivr.net/npm/soundfont-player@0.12.0/dist/soundfont-player.min.js';
   const OSMD_PLAYER_SCRIPT_URL = 'assets/js/osmd-player.js?v=20260927a';
@@ -540,9 +543,54 @@
     });
   }
 
+  // Lien de partage Flat (https://flat.io/score/<id>?sharingKey=...) → URL
+  // d'intégration (https://flat.io/embed/<id>?sharingKey=...). null sinon.
+  function flatEmbedUrl(link) {
+    if (!link) return null;
+    let u;
+    try { u = new URL(link); } catch (e) { return null; }
+    if (!/(^|\.)flat\.io$/i.test(u.hostname)) return null;
+    const m = u.pathname.match(/^\/(?:score|embed)\/([0-9a-f]+)/i);
+    if (!m) return null;
+    const embed = new URL('https://flat.io/embed/' + m[1]);
+    const key = u.searchParams.get('sharingKey');
+    if (key) embed.searchParams.set('sharingKey', key);
+    embed.searchParams.set('locale', 'fr');
+    return embed.toString();
+  }
+
+  function showFlatModal(title, embedSrc) {
+    let overlay = document.getElementById('score-modal-overlay');
+    if (overlay) overlay.remove();
+    overlay = document.createElement('div');
+    overlay.id = 'score-modal-overlay';
+    overlay.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,.55);z-index:10000;display:flex;align-items:center;justify-content:center;';
+    const openUrl = embedSrc.replace('/embed/', '/score/').replace(/[?&]locale=fr/, '');
+    overlay.innerHTML = `
+      <div style="background:#fff;width:100vw;height:100vh;display:flex;flex-direction:column;overflow:hidden;">
+        <div style="display:flex;align-items:center;justify-content:space-between;padding:10px 18px;border-bottom:1px solid #e0e0e0;flex-wrap:wrap;gap:10px;">
+          <strong>${escAttr(title)}</strong>
+          <div style="display:flex;align-items:center;gap:14px;">
+            <a href="${escAttr(openUrl)}" target="_blank" rel="noopener" style="font-size:0.9em;">Ouvrir dans Flat ↗</a>
+            <button type="button" id="score-modal-close" style="background:none;border:none;font-size:1.3em;cursor:pointer;color:#3981FF;">✖</button>
+          </div>
+        </div>
+        <iframe src="${escAttr(embedSrc)}" title="${escAttr(title)}" style="flex:1;width:100%;border:0;" allow="autoplay; midi; fullscreen" allowfullscreen></iframe>
+      </div>`;
+    document.body.appendChild(overlay);
+    const close = () => overlay.remove();
+    overlay.querySelector('#score-modal-close').addEventListener('click', close);
+    overlay.addEventListener('click', (e) => { if (e.target === overlay) close(); });
+  }
+
   function bindScoreClickOnce() {
     if (window.__scoreClickBound) return;
     document.addEventListener('click', function(e) {
+      if (e.target.classList && e.target.classList.contains('flat-link')) {
+        e.preventDefault();
+        showFlatModal(e.target.getAttribute('data-flat-title') || '', e.target.getAttribute('data-flat-src'));
+        return;
+      }
       if (e.target.classList && e.target.classList.contains('score-link')) {
         e.preventDefault();
         const idx = e.target.getAttribute('data-score-idx');
@@ -709,7 +757,10 @@
 
         const recordingsLinks = (partition.recordings||[]).map(r => `<a href="#" class="audio-link" data-src="${encodeURI(r.file)}">${r.label}</a>`).join('<br>');
         const ressourcesLinks = (partition.documents||[]).map(d => `<a href="${encodeURI(d.file)}" target="_blank">${d.label}</a>`).join('<br>');
-        const interactiveLink = partition.interactive_link ? `<a href="${partition.interactive_link}" target="_blank">Partition en ligne</a>` : '';
+        const flatEmbed = flatEmbedUrl(partition.interactive_link);
+        const interactiveLink = flatEmbed
+          ? `<a href="#" class="flat-link" data-flat-src="${escAttr(flatEmbed)}" data-flat-title="${escAttr(partition.title)}">🎼 Voir la partition interactive</a>`
+          : partition.interactive_link ? `<a href="${escAttr(partition.interactive_link)}" target="_blank" rel="noopener">Partition en ligne</a>` : '';
         let scoreLink = '';
         if (partition.musicxml) {
           const idx = window.__choristesScores.length;
@@ -725,9 +776,20 @@
     // Fichier statique régénéré automatiquement par la synchro Drive (voir
     // MATERIEL_MANIFEST ci-dessus) : simple fetch, pas d'appel externe.
     function fetchMateriel() {
-      return fetch(MATERIEL_MANIFEST)
-        .then(res => res.json())
-        .then(songs => ({ songs: Array.isArray(songs) ? songs : [] }))
+      // Le fichier manuel est facultatif : s'il manque ou est invalide, on
+      // affiche quand même les chansons synchronisées depuis Drive.
+      const manuel = fetch(MATERIEL_MANUEL)
+        .then(res => res.ok ? res.json() : [])
+        .then(songs => Array.isArray(songs) ? songs : [])
+        .catch(() => []);
+      return Promise.all([fetch(MATERIEL_MANIFEST).then(res => res.json()), manuel])
+        .then(([songs, manualSongs]) => {
+          songs = Array.isArray(songs) ? songs : [];
+          // Une chanson manuelle remplace une chanson Drive du même titre.
+          const norm = t => (t || '').toString().trim().toLowerCase();
+          const manualTitles = new Set(manualSongs.map(s => norm(s.title)));
+          return { songs: songs.filter(s => !manualTitles.has(norm(s.title))).concat(manualSongs) };
+        })
         .catch(e => ({ songs: [], error: e.message || String(e) }));
     }
 
