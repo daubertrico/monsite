@@ -137,6 +137,9 @@
   /* Chef-only UI */
   .chef-only { display: none; }
   body.role-chef .chef-only { display: inline; }
+  /* Admin-only (chef de choeur) UI */
+  .admin-only-section { display: none !important; }
+  body.role-admin .admin-only-section { display: block !important; }
   .event-item { cursor: default; }
   body.role-chef .event-item { cursor: pointer; }
   .event-stats { display:none; margin-top:6px; background:#f6fbff; border:1px solid #b6e0fe; padding:8px 10px; border-radius:8px; }
@@ -1056,6 +1059,17 @@
         <div id="tab-content-admin" class="choristes-tab-content" style="display:none;">
           <h2 style="font-family:'Lobster',cursive;color:var(--accent-color-complementary);font-size:1.6rem;margin:0 0 8px 0;">Espace bureau</h2>
           <p style="color:#555;margin:0 0 18px 0;">Toutes les actions d'administration centralisées ici.</p>
+
+          <!-- Synchro matériel chansons (chef de chœur uniquement) -->
+          <section class="admin-section admin-only-section" id="materiel-sync-section">
+            <h3>🎼 Matériel chansons (Drive → site)</h3>
+            <p style="margin:0 0 10px 0;color:#555;font-size:0.9rem;">La synchro automatique ne passe que toutes les quelques heures. Ce bouton la lance tout de suite : les nouveautés du dossier Drive « Matériel chansons » apparaissent sur le site en général 2 à 4 minutes plus tard.</p>
+            <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+              <button type="button" id="materiel-sync-btn" style="background:var(--accent-color-primary,#8844aa);color:#fff;border:none;padding:8px 14px;border-radius:8px;cursor:pointer;font-weight:700;font-size:0.9rem;">🔄 Synchroniser maintenant</button>
+              <button type="button" id="materiel-sync-status-btn" style="background:#fff;border:1.5px solid #8844aa;color:#5b3870;padding:7px 12px;border-radius:8px;cursor:pointer;font-weight:600;font-size:0.85rem;">État de la dernière synchro</button>
+            </div>
+            <p id="materiel-sync-result" style="margin:10px 0 0 0;font-size:0.88rem;" aria-live="polite"></p>
+          </section>
 
           <!-- Photos à valider -->
           <section class="admin-section" id="admin-pending-section">
@@ -2869,6 +2883,125 @@
       }
 
     });
+  </script>
+  <script>
+    // Bouton "Synchroniser maintenant" (onglet Admin, rôle admin uniquement) :
+    // passe par le relais Apps Script api/sync_materiel_gas.js, qui détient
+    // le jeton GitHub (jamais présent dans le code du site).
+    (function(){
+      const MATERIEL_SYNC_ENDPOINT = '';
+      const KEY_STORAGE = 'materielSyncKey';
+      const btn = document.getElementById('materiel-sync-btn');
+      const statusBtn = document.getElementById('materiel-sync-status-btn');
+      const out = document.getElementById('materiel-sync-result');
+      if (!btn || !statusBtn || !out) return;
+      let pollTimer = null;
+
+      function say(msg, color) { out.textContent = msg; out.style.color = color || '#555'; }
+
+      function getKey() {
+        let key = localStorage.getItem(KEY_STORAGE);
+        if (!key) {
+          key = (window.prompt('Mot de passe de synchronisation (SYNC_KEY) :') || '').trim();
+          if (key) localStorage.setItem(KEY_STORAGE, key);
+        }
+        return key;
+      }
+
+      function handleError(data) {
+        if (data && data.error === 'bad_key') {
+          localStorage.removeItem(KEY_STORAGE);
+          say('Mot de passe incorrect : il sera redemandé au prochain clic.', '#b91c1c');
+        } else {
+          say('Erreur : ' + ((data && (data.detail || data.error)) || 'réponse inattendue'), '#b91c1c');
+        }
+      }
+
+      function fmtTime(iso) {
+        try { return new Date(iso).toLocaleString('fr-FR', { dateStyle: 'short', timeStyle: 'short' }); } catch (e) { return iso; }
+      }
+
+      function describe(run, label) {
+        if (!run) return label + ' : aucune exécution';
+        const when = fmtTime(run.createdAt);
+        if (run.status !== 'completed') return label + ' : en cours (lancée le ' + when + ')';
+        const ok = run.conclusion === 'success';
+        return label + ' : ' + (ok ? 'terminée ✓' : 'échec ✗ (' + run.conclusion + ')') + ' — ' + when;
+      }
+
+      async function fetchStatus() {
+        const key = getKey();
+        if (!key) return null;
+        const url = MATERIEL_SYNC_ENDPOINT + '?action=status&key=' + encodeURIComponent(key);
+        const data = await (await fetch(url)).json();
+        if (!data.ok) { handleError(data); return null; }
+        say(describe(data.sync, 'Synchro Drive') + ' · ' + describe(data.deploy, 'Mise en ligne'),
+            (data.sync && data.sync.conclusion === 'failure') ? '#b91c1c' : '#555');
+        return data;
+      }
+
+      function notConfigured() {
+        if (MATERIEL_SYNC_ENDPOINT) return false;
+        say("Le relais Apps Script n'est pas encore configuré (voir api/sync_materiel_gas.js).", '#b91c1c');
+        return true;
+      }
+
+      // Suit la synchro puis la mise en ligne qu'elle déclenche (max ~8 min).
+      function poll(requestedAt) {
+        clearInterval(pollTimer);
+        const start = Date.now();
+        const requestedMs = new Date(requestedAt).getTime();
+        pollTimer = setInterval(async function(){
+          if (Date.now() - start > 8 * 60 * 1000) { clearInterval(pollTimer); return; }
+          try {
+            const data = await fetchStatus();
+            if (!data || !data.sync) return;
+            const syncMs = new Date(data.sync.createdAt).getTime();
+            if (syncMs < requestedMs - 60000 || data.sync.status !== 'completed') return;
+            if (data.sync.conclusion !== 'success') { clearInterval(pollTimer); return; }
+            const deployIsNew = data.deploy && new Date(data.deploy.createdAt).getTime() >= syncMs;
+            if (!deployIsNew) {
+              // Pas de mise en ligne déclenchée 1 min après la fin : rien n'avait changé sur Drive.
+              if (Date.now() - new Date(data.sync.updatedAt).getTime() > 60000) {
+                clearInterval(pollTimer);
+                say('Synchro terminée ✓ — aucun changement sur Drive, rien à mettre en ligne.', '#15803d');
+              }
+              return;
+            }
+            if (data.deploy.status === 'completed') {
+              clearInterval(pollTimer);
+              if (data.deploy.conclusion === 'success') say("C'est en ligne ✓ — recharge la page (Ctrl+F5) pour voir les nouveautés.", '#15803d');
+            }
+          } catch (e) { /* on réessaie au prochain tour */ }
+        }, 15000);
+      }
+
+      btn.addEventListener('click', async function(){
+        if (notConfigured()) return;
+        const key = getKey();
+        if (!key) return;
+        btn.disabled = true;
+        say('Lancement de la synchro…');
+        try {
+          const body = new URLSearchParams({ action: 'sync', key: key });
+          const res = await fetch(MATERIEL_SYNC_ENDPOINT, { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: body.toString() });
+          const data = await res.json();
+          if (!data.ok) { handleError(data); return; }
+          say('Synchro lancée ✓ — suivi automatique en cours (2 à 4 min)…', '#15803d');
+          poll(data.requestedAt);
+        } catch (e) {
+          say('Erreur réseau : ' + e.message, '#b91c1c');
+        } finally {
+          setTimeout(function(){ btn.disabled = false; }, 30000);
+        }
+      });
+
+      statusBtn.addEventListener('click', async function(){
+        if (notConfigured()) return;
+        say('Chargement…');
+        try { await fetchStatus(); } catch (e) { say('Erreur réseau : ' + e.message, '#b91c1c'); }
+      });
+    })();
   </script>
 
   </div>

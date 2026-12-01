@@ -7,6 +7,7 @@ on:
 
 permissions:
   contents: write
+  actions: write
 
 concurrency:
   group: sync-drive-materiel
@@ -37,6 +38,8 @@ jobs:
         run: node sync_drive_materiel.mjs
 
       - name: Commit and push if changed
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
@@ -46,4 +49,7 @@ jobs:
           else
             git commit -m "Sync automatique du materiel chansons depuis Drive"
             git push
+            # Un push fait avec GITHUB_TOKEN ne déclenche pas "Minify and
+            # Deploy" : on le lance explicitement pour mettre le site à jour.
+            gh workflow run minify-and-deploy.yml --ref main
           fi
