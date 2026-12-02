@@ -543,20 +543,38 @@
     });
   }
 
-  // Lien de partage Flat (https://flat.io/score/<id>?sharingKey=...) → URL
-  // d'intégration (https://flat.io/embed/<id>?sharingKey=...). null sinon.
+  // Lien Flat → URL d'intégration (iframe). null si ce n'est pas un lien Flat.
+  // - Lien d'intégration (https://flat.io/embed/<id>?..., copié depuis
+  //   Partager > Intégrer dans Flat) : gardé tel quel, avec tous ses réglages
+  //   (_l, layout, parts…) — c'est ce qui affiche le lecteur audio.
+  // - Lien de partage (https://flat.io/score/<id>?sharingKey=...) : converti
+  //   en lien d'intégration avec les mêmes réglages par défaut.
   function flatEmbedUrl(link) {
     if (!link) return null;
     let u;
     try { u = new URL(link); } catch (e) { return null; }
     if (!/(^|\.)flat\.io$/i.test(u.hostname)) return null;
-    const m = u.pathname.match(/^\/(?:score|embed)\/([0-9a-f]+)/i);
+    const m = u.pathname.match(/^\/(score|embed)\/([0-9a-f]+)/i);
     if (!m) return null;
-    const embed = new URL('https://flat.io/embed/' + m[1]);
+    if (m[1].toLowerCase() === 'embed') return u.toString();
+    const embed = new URL('https://flat.io/embed/' + m[2]);
+    embed.searchParams.set('_l', 'true');
     const key = u.searchParams.get('sharingKey');
     if (key) embed.searchParams.set('sharingKey', key);
-    embed.searchParams.set('locale', 'fr');
+    embed.searchParams.set('layout', 'responsive');
     return embed.toString();
+  }
+
+  // URL d'intégration Flat → page de la partition sur flat.io.
+  function flatScoreUrl(embedSrc) {
+    try {
+      const u = new URL(embedSrc);
+      const id = u.pathname.split('/').pop();
+      const out = new URL('https://flat.io/score/' + id);
+      const key = u.searchParams.get('sharingKey');
+      if (key) out.searchParams.set('sharingKey', key);
+      return out.toString();
+    } catch (e) { return embedSrc; }
   }
 
   function showFlatModal(title, embedSrc) {
@@ -565,7 +583,7 @@
     overlay = document.createElement('div');
     overlay.id = 'score-modal-overlay';
     overlay.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,.55);z-index:10000;display:flex;align-items:center;justify-content:center;';
-    const openUrl = embedSrc.replace('/embed/', '/score/').replace(/[?&]locale=fr/, '');
+    const openUrl = flatScoreUrl(embedSrc);
     overlay.innerHTML = `
       <div style="background:#fff;width:100vw;height:100vh;display:flex;flex-direction:column;overflow:hidden;">
         <div style="display:flex;align-items:center;justify-content:space-between;padding:10px 18px;border-bottom:1px solid #e0e0e0;flex-wrap:wrap;gap:10px;">
