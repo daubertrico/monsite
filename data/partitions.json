@@ -115,6 +115,22 @@
     ],
     "recordings": [
       {
+        "label": "Ou va le monde   essai 2 alto seule",
+        "file": "materielchansons/Ou va le monde/Ou va le monde - essai 2 alto seule.mp3"
+      },
+      {
+        "label": "Ou va le monde   essai 2 choeur",
+        "file": "materielchansons/Ou va le monde/Ou va le monde - essai 2 choeur.mp3"
+      },
+      {
+        "label": "Ou va le monde   essai choeur",
+        "file": "materielchansons/Ou va le monde/Ou va le monde - essai choeur.mp3"
+      },
+      {
+        "label": "Ou va le monde   essai alto seule",
+        "file": "materielchansons/Ou va le monde/Ou va le monde - essai alto seule.mp3"
+      },
+      {
         "label": "alti graves 25 ans déjà",
         "file": "materielchansons/Ou va le monde/alti graves 25 ans deja .wav"
       },
