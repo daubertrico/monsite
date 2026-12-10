@@ -1184,6 +1184,29 @@ async function fetchPostsFromCSV(csvUrl) {
       // Si le HTML ne contient aucun saut de bloc, on traduit les \n en <br>
       return /<\s*(p|br|div|li)\b/i.test(cleaned) ? cleaned : cleaned.replace(/\n/g, '<br>');
     }
+    // Remplace les adresses web brutes (ex. longs liens Google Maps) par un lien lisible
+    function linkLabel(url) {
+      if (/google\.[a-z.]+\/maps|maps\.app\.goo\.gl|goo\.gl\/maps/i.test(url)) return 'voir sur la carte';
+      try { return new URL(url).hostname.replace(/^www\./, ''); } catch(e) { return 'lien'; }
+    }
+    function cleanDesc(html) {
+      let out = escDescHtml(html);
+      // liens existants dont le texte est l'adresse elle-même
+      out = out.replace(/(<a [^>]*href="([^"]+)"[^>]*>)\s*https?:\/\/[^<]*<\/a>/gi, (_m, open, href) => open + linkLabel(href.replace(/&quot;/g, '"')) + '</a>');
+      // « Libellé : https://… » en début de ligne → le libellé devient le lien
+      out = out.replace(/(^|<br>|<p>|<li>)([^<]{2,80}?)\s*:\s*(https?:\/\/[^\s<]+)/gi, (_m, pre, label, url) => {
+        const clean = url.replace(/[.,;:!?)]+$/, '');
+        const txt = label.trim();
+        return `${pre}<a href="${clean.replace(/"/g, '&quot;')}" target="_blank" rel="noopener noreferrer">${txt}</a>${url.slice(clean.length)}`;
+      });
+      // adresses brutes hors balises <a>
+      out = out.replace(/(^|[^"'=>])(https?:\/\/[^\s<]+)/gi, (_m, pre, url) => {
+        const clean = url.replace(/[.,;:!?)]+$/, '');
+        const tail  = url.slice(clean.length);
+        return `${pre}<a href="${clean.replace(/"/g, '&quot;')}" target="_blank" rel="noopener noreferrer">${linkLabel(clean)}</a>${tail}`;
+      });
+      return out;
+    }
     function concertKey(ev) {
       const d = evDate(ev);
       return (ev.summary||'Concert') + ' – ' + _K_JOURS[d.getDay()] + ' ' + d.getDate() + ' ' + _K_MOIS[d.getMonth()] + ' ' + d.getFullYear();
@@ -1225,6 +1248,8 @@ async function fetchPostsFromCSV(csvUrl) {
         img.addEventListener('mouseenter', () => { img.style.transform = 'scale(1.08)'; img.style.opacity = '.88'; });
         img.addEventListener('mouseleave', () => { img.style.transform = ''; img.style.opacity = '1'; });
         img.addEventListener('click',      () => openPhoto(p.fileId));
+        // Photo inaccessible (supprimée ou non partagée) : on la retire, et le bandeau s'il est vide
+        img.addEventListener('error', () => { img.remove(); if (!wrap.querySelector('img')) wrap.remove(); });
         wrap.appendChild(img);
       });
       return wrap;
@@ -1264,7 +1289,7 @@ async function fetchPostsFromCSV(csvUrl) {
       const div  = document.createElement('div');
       div.className = 'event-card event-card--upcoming';
       const loc  = ev.location    ? `<div class="event-card-loc">📍 ${esc(ev.location)}</div>` : '';
-      const desc = ev.description ? `<div class="event-card-desc">${escDescHtml(ev.description)}</div>` : '';
+      const desc = ev.description ? `<div class="event-card-desc">${cleanDesc(ev.description)}</div>` : '';
       const pid  = posterFileId(ev);
       const poster = pid
         ? `<img class="event-card-poster" src="https://drive.google.com/thumbnail?id=${encodeURIComponent(pid)}&sz=w800" alt="Affiche : ${esc(ev.summary||'')}" loading="lazy" style="display:block;width:100%;max-width:320px;height:auto;margin-top:12px;border-radius:10px;box-shadow:0 4px 16px rgba(0,0,0,0.15);cursor:zoom-in;">`
@@ -1295,7 +1320,7 @@ async function fetchPostsFromCSV(csvUrl) {
       const div = document.createElement('div');
       div.className = 'event-card event-card--past';
       const loc  = ev.location    ? ` · ${esc(ev.location)}` : '';
-      const desc = ev.description ? `<div class="event-card-desc">${escDescHtml(ev.description)}</div>` : '';
+      const desc = ev.description ? `<div class="event-card-desc">${cleanDesc(ev.description)}</div>` : '';
       div.innerHTML = `
         <div class="event-card-inner">
           <div class="event-card-date">
