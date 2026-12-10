@@ -1379,8 +1379,14 @@ async function fetchPostsFromCSV(csvUrl) {
         upEl.innerHTML = '<p style="color:#888;font-style:italic;padding:6px 0;">Aucun concert annoncé pour le moment. Abonnez-vous à la <a href="#footer" style="color:var(--accent-color-primary);">newsletter</a> pour être informé·e !</p>';
       } else {
         upcoming.forEach(ev => upEl.appendChild(createCardUp(ev)));
-        // 3 derniers événements passés à la fin, en grisé
-        lastPast.forEach(ev => renderPastCard(ev, upEl));
+        // 3 derniers événements passés à la fin, en grisé, sous leur propre titre
+        if (lastPast.length) {
+          const pastDivider = document.createElement('div');
+          pastDivider.className = 'home-section-divider';
+          pastDivider.innerHTML = '<h2>Nos derniers concerts</h2>';
+          upEl.appendChild(pastDivider);
+          lastPast.forEach(ev => renderPastCard(ev, upEl));
+        }
       }
     }
   }
