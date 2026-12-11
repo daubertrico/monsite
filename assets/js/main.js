@@ -175,6 +175,16 @@ function computeNavOrder(pages) {
   return [...ordered, ...remaining];
 }
 
+// Pictos de la charte (trait fin, couleur du texte) : remplacent les émojis
+const LVL_ICONS = {
+  calendrier: '<svg class="lvl-ico" viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="5" width="17" height="15" rx="2.5"/><path d="M3.5 10h17M8 3v4M16 3v4"/></svg>',
+  lieu: '<svg class="lvl-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21s-6.5-5.6-6.5-11a6.5 6.5 0 0 1 13 0c0 5.4-6.5 11-6.5 11z"/><circle cx="12" cy="10" r="2.4"/></svg>',
+  tarif: '<svg class="lvl-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M17.5 6.5A7 7 0 1 0 17.5 17.5M4 10.5h9M4 13.5h9"/></svg>',
+  horloge: '<svg class="lvl-ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></svg>',
+  mail: '<svg class="lvl-ico" viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="5.5" width="17" height="13" rx="2.5"/><path d="M4 7l8 6 8-6"/></svg>',
+  crayon: '<svg class="lvl-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-4.5L15.5 5a2.1 2.1 0 0 1 3 3L8 18.5z"/></svg>'
+};
+
 // Dynamic header/nav/footer rendering
 function renderHeader(currentPageId) {
   // Ensure header element exists
@@ -189,9 +199,11 @@ function renderHeader(currentPageId) {
   const siteTitleCfg = globalConfig?.find(i => i.section === 'head' && i.champ === 'site_title');
   const subTitleCfg = globalConfig?.find(i => i.section === 'head' && i.champ === 'sub_title');
   const logoUrlCfg = globalConfig?.find(i => i.section === 'head' && i.champ === 'logo_url');
+  const mainTitleCfg = globalConfig?.find(i => i.section === 'head' && i.champ === 'main_title');
 
   const isHome = currentPageId === 'index';
-  const h1Text = isHome ? (siteTitleCfg?.valeur || '') : '';
+  // Titre visible court (« La Voix Libre ») ; le titre long sert à l'onglet et au référencement
+  const h1Text = isHome ? (mainTitleCfg?.valeur || siteTitleCfg?.valeur || '') : '';
   const subText = isHome ? (subTitleCfg?.valeur || '') : '';
 
   const navHTML = '<nav class="main-nav" aria-label="Navigation principale">\
@@ -912,7 +924,7 @@ async function fetchPostsFromCSV(csvUrl) {
           </picture>
           <div class="home-hero-overlay">
             <p class="home-hero-tag">Chœur pop à Rennes depuis 2017</p>
-            <a href="nous-rejoindre.html" class="home-hero-cta">🎤 Nous rejoindre</a>
+            <a href="nous-rejoindre.html" class="home-hero-cta">Nous rejoindre</a>
           </div>`;
         homeContent.appendChild(hero);
       }
@@ -920,14 +932,14 @@ async function fetchPostsFromCSV(csvUrl) {
       // --- Chorale : paragraphes + chips infos pratiques ---
       if (choralePopPage) {
         const INFO_RE   = /^(Répétitions|Lieu|Tarif|Horaires|Contact)\s*:/i;
-        const CHIP_ICON = { répétitions:'🗓', lieu:'📍', tarif:'💶', horaires:'⏰', contact:'✉️' };
+        const CHIP_ICON = { répétitions:LVL_ICONS.calendrier, lieu:LVL_ICONS.lieu, tarif:LVL_ICONS.tarif, horaires:LVL_ICONS.horloge, contact:LVL_ICONS.mail };
         const paras = [], chips = [];
         (choralePopPage.page_content || []).forEach(txt => {
           if (!txt || !txt.trim()) return;
           const m = txt.match(/^([A-ZÀ-Ÿa-zàâäéèêëïîôöùûü]+)\s*:/i);
           if (INFO_RE.test(txt) && m) {
             const key  = m[1].toLowerCase();
-            chips.push((CHIP_ICON[key] || '•') + ' ' + txt.replace(/^[^:]+:\s*/, ''));
+            chips.push({ ico: CHIP_ICON[key] || '', txt: txt.replace(/^[^:]+:\s*/, '') });
           } else {
             paras.push(txt);
           }
@@ -944,7 +956,8 @@ async function fetchPostsFromCSV(csvUrl) {
           chips.forEach(c => {
             const s = document.createElement('span');
             s.className = 'home-info-chip';
-            s.textContent = c;
+            s.innerHTML = c.ico;
+            s.appendChild(document.createTextNode(c.txt));
             wrap.appendChild(s);
           });
           homeContent.appendChild(wrap);
@@ -1288,7 +1301,7 @@ async function fetchPostsFromCSV(csvUrl) {
       const d    = evDate(ev);
       const div  = document.createElement('div');
       div.className = 'event-card event-card--upcoming';
-      const loc  = ev.location    ? `<div class="event-card-loc">📍 ${esc(ev.location)}</div>` : '';
+      const loc  = ev.location    ? `<div class="event-card-loc">${LVL_ICONS.lieu}${esc(ev.location)}</div>` : '';
       const desc = ev.description ? `<div class="event-card-desc">${cleanDesc(ev.description)}</div>` : '';
       const pid  = posterFileId(ev);
       const poster = pid
@@ -1916,7 +1929,7 @@ async function fetchPostsFromCSV(csvUrl) {
 
               // Détails -> chips (icône selon le mot-clé)
               if (Array.isArray(section.details) && section.details.length) {
-                const chipIcons = { lieu:'📍', horaires:'🗓', horaire:'🗓', tarif:'💶', tarifs:'💶', inscription:'✏️' };
+                const chipIcons = { lieu:LVL_ICONS.lieu, horaires:LVL_ICONS.calendrier, horaire:LVL_ICONS.calendrier, tarif:LVL_ICONS.tarif, tarifs:LVL_ICONS.tarif, inscription:LVL_ICONS.crayon };
                 const chips = document.createElement('div');
                 chips.className = 'nr-card-chips';
                 section.details.forEach(d => {
@@ -1926,7 +1939,8 @@ async function fetchPostsFromCSV(csvUrl) {
                   if (!val) return;
                   const chip = document.createElement('span');
                   chip.className = 'nr-chip';
-                  chip.textContent = (chipIcons[key] || '•') + ' ' + val;
+                  chip.innerHTML = chipIcons[key] || '';
+                  chip.appendChild(document.createTextNode(val));
                   chips.appendChild(chip);
                 });
                 body.appendChild(chips);

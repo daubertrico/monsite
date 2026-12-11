@@ -2,12 +2,12 @@
   {
     "section": "head",
     "champ": "site_title",
-  "valeur": "La Voix Libre – chant chorale à Rennes"
+  "valeur": "La Voix Libre – chant choral à Rennes"
   },
   {
     "section": "head",
     "champ": "logo_url",
-    "valeur": "assets/images/logo.png"
+    "valeur": "assets/images/logo-charte.png"
   },
   {
     "section": "head",
@@ -17,7 +17,7 @@
   {
     "section": "head",
     "champ": "sub_title",
-  "valeur": "chant chorale à Rennes"
+  "valeur": "chant choral à Rennes"
   },
   {
     "section": "footer",
