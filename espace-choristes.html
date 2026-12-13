@@ -608,6 +608,30 @@
   /* Annule le hover translate qui n'a pas de sens dans cette section */
   #affichages-section .blog-post:hover { transform: none; box-shadow: 0 2px 10px rgba(0,0,0,0.06); }
 
+  /* ---- « Je ne reçois pas les mails » ---- */
+  .mailfix-lien { display:inline-block; margin-top:18px; background:none; border:none; padding:0;
+    color: var(--accent-color-complementary, #8844aa); font: inherit; font-size:.92rem; font-weight:600;
+    text-decoration: underline; cursor:pointer; }
+  .mailfix-carte { max-width:460px; margin:0 auto 48px; background:#fff; border-radius:16px;
+    box-shadow:0 4px 24px rgba(0,0,0,.08); border:1px solid rgba(0,0,0,.05); padding:26px 26px 22px; text-align:left; }
+  .mailfix-carte h3, .espace-section .mailfix-titre { margin:0 0 8px; color: var(--accent-color-complementary, #8844aa); font-size:1.15rem; }
+  .mailfix-intro { font-size:.93rem; color:#444; line-height:1.55; margin:0 0 14px; }
+  .mailfix-form { display:grid; grid-template-columns:1fr 1fr; gap:10px; }
+  .mailfix-form .plein { grid-column:1 / -1; }
+  .mailfix-form label { display:block; font-size:.82rem; font-weight:600; color:#555; margin-bottom:4px; }
+  .mailfix-form input, .mailfix-form select { width:100%; box-sizing:border-box; padding:10px 12px;
+    border:1.5px solid #d9c8e6; border-radius:8px; font:inherit; font-size:.95rem; background:#fff; }
+  .mailfix-form input:focus, .mailfix-form select:focus { outline:none; border-color: var(--accent-color-complementary, #8844aa); }
+  .mailfix-form .mailfix-piege { position:absolute; left:-9999px; width:1px; height:1px; opacity:0; }
+  .mailfix-form button { grid-column:1 / -1; padding:12px; border:none; border-radius:8px; cursor:pointer;
+    background: var(--accent-color-complementary, #8844aa); color:#fff; font:inherit; font-weight:700; font-size:1rem; }
+  .mailfix-form button:disabled { opacity:.6; cursor:wait; }
+  .mailfix-aide { font-size:.8rem; color:#777; margin:2px 0 0; }
+  .mailfix-retour { grid-column:1 / -1; font-size:.92rem; line-height:1.5; margin:4px 0 0; padding:10px 12px; border-radius:8px; display:none; }
+  .mailfix-retour.ok { display:block; background:#eef9f0; color:#1f6b33; }
+  .mailfix-retour.erreur { display:block; background:#fdecef; color:#a0233f; }
+  @media (max-width:520px){ .mailfix-form { grid-template-columns:1fr; } .mailfix-carte { margin:0 12px 36px; padding:20px 18px; } }
+
     </style>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
@@ -639,6 +663,11 @@
           <button id="partition-submit">Entrer</button>
         </div>
         <div id="partition-error" class="gate-error">Mot de passe incorrect.</div>
+        <button type="button" class="mailfix-lien" id="mailfix-ouvrir">Je suis choriste mais je ne reçois pas les mails</button>
+      </div>
+      <div id="mailfix-porte" class="mailfix-carte" style="display:none;">
+        <h3>Vous ne recevez pas les mails de la chorale ?</h3>
+        <div class="mailfix-zone"></div>
       </div>
 
       <!-- Étape 2 : Profil (prénom, nom, pupitre) -->
@@ -688,6 +717,11 @@
         <div id="tab-content-chansons" class="choristes-tab-content"></div>
         <div id="tab-content-infos" class="choristes-tab-content" style="display:none;">
           <h2 style="font-family:'Lobster',cursive;color:var(--accent-color-complementary);font-size:1.6rem;margin:0 0 20px 0;">Infos &amp; liens</h2>
+
+          <section class="espace-section" id="mailfix-section">
+            <h3 class="mailfix-titre">Je ne reçois pas les mails de la chorale</h3>
+            <div class="mailfix-zone"></div>
+          </section>
 
           <section class="espace-section">
             <h3>Groupe WhatsApp — Vie de la chorale</h3>
@@ -3005,5 +3039,77 @@
   </script>
 
   </div>
+  <script>
+    // « Je ne reçois pas les mails » : ajoute l'adresse au fichier maître des choristes
+    (function(){
+      var ENDPOINT = 'https://script.google.com/macros/s/AKfycbxJFoxbh9Cqz0h3W0EF-JIKpKyt_fcNE72JrIl1GFUIyaRrSHzvhCuCmDq_xgiEZ1uX/exec';
+      var n = 0;
+      function gabarit(id){
+        return '<p class="mailfix-intro">Il arrive que les mails n\'arrivent pas : adresse mal saisie à l\'inscription (une lettre en trop, un point oublié…), '
+          + 'ancienne adresse que vous n\'utilisez plus, ou mails rangés dans les « Spam » ou « Promotions ». '
+          + 'Renseignez ici l\'adresse sur laquelle vous voulez recevoir les mails : nous l\'ajoutons à la liste des choristes '
+          + 'et vous recevez tout de suite un mail de confirmation pour vérifier qu\'elle fonctionne.</p>'
+          + '<form class="mailfix-form" novalidate>'
+          + '<div><label for="'+id+'-prenom">Prénom</label><input id="'+id+'-prenom" name="prenom" autocomplete="given-name" required></div>'
+          + '<div><label for="'+id+'-nom">Nom</label><input id="'+id+'-nom" name="nom" autocomplete="family-name" required></div>'
+          + '<div class="plein"><label for="'+id+'-pupitre">Pupitre</label><select id="'+id+'-pupitre" name="pupitre">'
+          + '<option value="">Votre pupitre…</option><option>Soprane</option><option>Alto</option><option>Ténor</option><option>Basse</option></select></div>'
+          + '<div class="plein"><label for="'+id+'-email">Adresse mail où recevoir les mails</label><input id="'+id+'-email" name="email" type="email" autocomplete="email" required></div>'
+          + '<div class="plein"><label for="'+id+'-email2">Confirmez l\'adresse</label><input id="'+id+'-email2" type="email" autocomplete="off" required></div>'
+          + '<div class="plein"><label for="'+id+'-ancien">Adresse donnée à l\'inscription (facultatif)</label><input id="'+id+'-ancien" name="ancien_email" type="email" autocomplete="off">'
+          + '<p class="mailfix-aide">Si vous vous en souvenez : cela nous aide à corriger l\'ancienne.</p></div>'
+          + '<input class="mailfix-piege" name="site_web" tabindex="-1" autocomplete="off" aria-hidden="true">'
+          + '<button type="submit">Enregistrer mon adresse</button>'
+          + '<p class="mailfix-retour" role="status"></p>'
+          + '</form>';
+      }
+      function profil(){ try { return JSON.parse(localStorage.getItem('choristeProfile') || '{}'); } catch(e){ return {}; } }
+      function monter(zone){
+        var id = 'mailfix' + (++n);
+        zone.innerHTML = gabarit(id);
+        var f = zone.querySelector('form'), retour = f.querySelector('.mailfix-retour'), bouton = f.querySelector('button');
+        var p = profil();
+        if (p.prenom) f.prenom.value = p.prenom;
+        if (p.nom) f.nom.value = p.nom;
+        if (p.pupitre) f.pupitre.value = p.pupitre;
+        function dire(classe, texte){ retour.className = 'mailfix-retour ' + classe; retour.textContent = texte; }
+        f.addEventListener('submit', async function(ev){
+          ev.preventDefault();
+          var email = f.email.value.trim(), email2 = zone.querySelector('#'+id+'-email2').value.trim();
+          if (!f.prenom.value.trim() || !f.nom.value.trim() || !email) return dire('erreur', 'Merci de renseigner votre prénom, votre nom et votre adresse mail.');
+          if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email)) return dire('erreur', 'Cette adresse mail ne semble pas valide : vérifiez-la.');
+          if (email.toLowerCase() !== email2.toLowerCase()) return dire('erreur', 'Les deux adresses ne sont pas identiques.');
+          bouton.disabled = true; dire('', '');
+          try {
+            var res = await fetch(ENDPOINT, { method:'POST', headers:{ 'Content-Type':'application/x-www-form-urlencoded' }, body: new URLSearchParams(new FormData(f)).toString() });
+            var r = await res.json();
+            if (r.ok && r.deja) {
+              dire('ok', 'Cette adresse est déjà dans la liste des choristes. Si les mails n\'arrivent toujours pas, regardez dans vos « Spam » ou « Promotions », ou écrivez-nous à lavoixlibrerennes@gmail.com.');
+            } else if (r.ok) {
+              dire('ok', 'C\'est enregistré ! Un mail de confirmation vient de partir vers ' + email + ' : s\'il n\'arrive pas d\'ici quelques minutes, regardez dans vos « Spam ».');
+              f.reset(); bouton.style.display = 'none';
+            } else if (r.error === 'email_invalide') {
+              dire('erreur', 'Cette adresse mail ne semble pas valide : vérifiez-la.');
+            } else {
+              throw new Error(r.error || 'erreur');
+            }
+          } catch(e) {
+            dire('erreur', 'L\'enregistrement n\'a pas fonctionné. Réessayez dans un instant, ou écrivez-nous à lavoixlibrerennes@gmail.com.');
+          } finally { bouton.disabled = false; }
+        });
+      }
+      document.querySelectorAll('.mailfix-zone').forEach(monter);
+      var ouvrir = document.getElementById('mailfix-ouvrir'), porte = document.getElementById('mailfix-porte');
+      if (ouvrir && porte) ouvrir.addEventListener('click', function(){
+        var visible = porte.style.display !== 'none';
+        porte.style.display = visible ? 'none' : 'block';
+        if (!visible) porte.scrollIntoView({ behavior:'smooth', block:'start' });
+      });
+      // La carte d'accès disparaît une fois dans l'espace : on masque aussi le formulaire de la porte
+      var gate = document.getElementById('password-container');
+      if (gate && porte) new MutationObserver(function(){ if (gate.style.display === 'none') porte.style.display = 'none'; })
+        .observe(gate, { attributes:true, attributeFilter:['style'] });
+    })();
+    </script>
   </body>
 </html>
