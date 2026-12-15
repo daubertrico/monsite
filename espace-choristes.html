@@ -1002,7 +1002,7 @@
           <p style="color:#555;margin-top:0;">Partagez vos plus belles photos de concerts avec toute la chorale. Elles apparaîtront dans la <a href="galerie.html" style="color:var(--accent-color-primary);font-weight:700;">galerie publique</a> après validation par un membre du bureau.</p>
 
           <div id="photo-upload-form" style="background:#f8faff;border:1px solid #b6e0fe;border-radius:14px;padding:24px 20px;max-width:540px;margin-top:18px;">
-            <h3 style="margin-top:0;color:#134;font-size:1.15rem;">Ajouter une photo</h3>
+            <h3 style="margin-top:0;color:#134;font-size:1.15rem;">Ajouter des photos ou des vidéos</h3>
 
             <!-- Ensemble (Chorale / SOUL) — détermine le calendrier des concerts -->
             <div style="margin-bottom:14px;">
@@ -1037,13 +1037,13 @@
 
             <!-- Fichier (multi-sélection) -->
             <div style="margin-bottom:14px;">
-              <label style="display:block;font-weight:700;font-size:0.95rem;margin-bottom:6px;color:#234;">Photos</label>
+              <label style="display:block;font-weight:700;font-size:0.95rem;margin-bottom:6px;color:#234;">Photos et vidéos</label>
               <label for="photo-file" id="photo-file-label"
                 style="display:flex;align-items:center;justify-content:center;gap:10px;padding:18px;border:2px dashed #98bfff;border-radius:10px;cursor:pointer;background:#fff;color:#3981FF;font-weight:700;transition:background 0.2s;">
                 <span style="font-size:1.5rem;">📷</span>
-                <span id="photo-file-label-text">Choisir une ou plusieurs photos</span>
+                <span id="photo-file-label-text">Choisir des photos ou des vidéos</span>
               </label>
-              <input type="file" id="photo-file" accept="image/*" multiple
+              <input type="file" id="photo-file" accept="image/*,video/*" multiple
                 style="position:absolute;width:1px;height:1px;opacity:0;pointer-events:none;">
             </div>
 
@@ -1078,8 +1078,9 @@
           </div>
 
           <p style="margin-top:20px;color:#888;font-size:0.88rem;">
-            Les photos sont compressées automatiquement avant envoi. Formats acceptés : JPG, PNG, WebP.<br>
-            En envoyant une photo, vous autorisez La Voix Libre à la diffuser sur ce site.
+            Les photos sont compressées automatiquement avant envoi (JPG, PNG, WebP). Les vidéos sont envoyées en qualité originale (2 Go maximum par vidéo) : gardez la page ouverte pendant l'envoi.<br>
+            Les vidéos servent aux montages de La Voix Libre (Instagram, YouTube, site) et n'apparaissent pas dans la galerie.<br>
+            En envoyant une photo ou une vidéo, vous autorisez La Voix Libre à la diffuser sur ce site et sur ses réseaux.
           </p>
         </div>
         <!-- FIN ONGLET PHOTOS -->
@@ -1794,6 +1795,49 @@
       });
     }
 
+    // Envoi d'une vidéo par morceaux de 8 Mo (multiple de 256 Ko, exigé par Drive)
+    var VIDEO_CHUNK = 8 * 1024 * 1024;
+    async function postGas(action, data) {
+      var params = new URLSearchParams();
+      params.set('action', action);
+      params.set('data', JSON.stringify(data));
+      var lastErr = null;
+      for (var attempt = 0; attempt < 3; attempt++) {
+        try {
+          var res = await fetch(PHOTOS_ENDPOINT, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+            body: params.toString()
+          });
+          var json = await res.json();
+          if (json.error) throw new Error(json.error);
+          return json;
+        } catch (e) {
+          lastErr = e;
+          await new Promise(function(r) { setTimeout(r, 1500 * (attempt + 1)); });
+        }
+      }
+      throw lastErr;
+    }
+    async function uploadVideo(file, meta, onProgress) {
+      if (file.size > 2 * 1024 * 1024 * 1024) throw new Error('Vidéo trop lourde (2 Go maximum)');
+      var start = await postGas('video_start', Object.assign({}, meta, {
+        mimeType: file.type || 'video/mp4', size: file.size
+      }));
+      var offset = 0;
+      while (offset < file.size) {
+        var end = Math.min(offset + VIDEO_CHUNK, file.size);
+        var b64 = await blobToBase64(file.slice(offset, end));
+        var r = await postGas('video_chunk', {
+          uploadUrl: start.uploadUrl, start: offset, total: file.size, base64: b64
+        });
+        offset = end;
+        if (onProgress) onProgress(offset / file.size);
+        if (r.done) return r;
+      }
+      throw new Error('Envoi de la vidéo incomplet');
+    }
+
     function blobToBase64(blob) {
       return new Promise(function(resolve) {
         var reader = new FileReader();
@@ -1926,10 +1970,10 @@
         progressWrap.style.display = 'none';
         progressBar.style.width    = '0%';
         progressBar.style.background = 'linear-gradient(90deg,#3981FF,#8844aa)';
-        labelText.textContent  = 'Choisir une ou plusieurs photos';
+        labelText.textContent  = 'Choisir des photos ou des vidéos';
         fileLabel.style.borderColor = '#98bfff';
         fileLabel.style.background  = '#fff';
-        submitBtn.textContent = 'Envoyer les photos';
+        submitBtn.textContent = 'Envoyer';
         submitBtn.disabled = true;
       }
       function rebindAddAnother() {
@@ -1955,26 +1999,33 @@
         var totalSize = 0;
         files.forEach(function(file) {
           totalSize += file.size;
-          var thumb = document.createElement('img');
+          var isVid = (file.type || '').indexOf('video/') === 0;
+          var thumb = document.createElement(isVid ? 'video' : 'img');
           thumb.src = URL.createObjectURL(file);
-          thumb.alt = file.name;
+          if (isVid) { thumb.muted = true; thumb.preload = 'metadata'; thumb.playsInline = true; }
+          else thumb.alt = file.name;
           thumb.style.cssText = 'width:90px;height:90px;object-fit:cover;border-radius:8px;box-shadow:0 1px 6px rgba(0,0,0,0.12);';
           previewGrid.appendChild(thumb);
         });
 
         previewWrap.style.display = 'block';
-        sizeInfo.textContent = files.length + ' photo' + (files.length > 1 ? 's' : '')
-          + ' sélectionnée' + (files.length > 1 ? 's' : '')
-          + ' · ' + formatBytes(totalSize) + ' au total — chaque photo sera compressée avant envoi';
+        var nbVid = files.filter(function(f) { return (f.type || '').indexOf('video/') === 0; }).length;
+        var nbPh  = files.length - nbVid;
+        var parts = [];
+        if (nbPh)  parts.push(nbPh + ' photo' + (nbPh > 1 ? 's' : ''));
+        if (nbVid) parts.push(nbVid + ' vidéo' + (nbVid > 1 ? 's' : ''));
+        sizeInfo.textContent = parts.join(' et ') + ' · ' + formatBytes(totalSize) + ' au total'
+          + (nbPh ? ' — les photos seront compressées avant envoi' : '')
+          + (nbVid ? ' — gardez la page ouverte pendant l\'envoi des vidéos' : '');
         labelText.textContent = files.length === 1
           ? files[0].name
-          : files.length + ' photos sélectionnées';
+          : files.length + ' fichiers sélectionnés';
         fileLabel.style.borderColor = '#3981FF';
         fileLabel.style.background  = '#eef5ff';
 
         submitBtn.textContent = files.length > 1
-          ? 'Envoyer les ' + files.length + ' photos'
-          : 'Envoyer la photo';
+          ? 'Envoyer les ' + files.length + ' fichiers'
+          : (nbVid ? 'Envoyer la vidéo' : 'Envoyer la photo');
         submitBtn.disabled = false;
       });
 
@@ -2027,6 +2078,24 @@
           };
 
           try {
+            if ((file.type || '').indexOf('video/') === 0) {
+              var ext = (file.name.split('.').pop() || 'mp4').toLowerCase().replace(/[^a-z0-9]/g, '') || 'mp4';
+              await uploadVideo(file, {
+                filename:     sanitizedConcert + '_' + Date.now() + '_' + (i + 1) + '.' + ext,
+                concert:      concertLabel,
+                eventId:      eventId,
+                ensemble:     ensemble,
+                uploaderName: uploaderName,
+                description:  description
+              }, function(part) {
+                progressBar.style.width = pct(part) + '%';
+                statusText.textContent = 'Vidéo ' + (i + 1) + '/' + files.length + ' — envoi… ' + Math.round(part * 100) + ' %';
+              });
+              successCount++;
+              progressBar.style.width = pct(1) + '%';
+              continue;
+            }
+
             progressBar.style.width = pct(0.05) + '%';
             statusText.textContent = 'Photo ' + (i + 1) + '/' + files.length + ' — compression…';
 
@@ -2076,16 +2145,16 @@
           // Met à jour le texte du message succès
           successWrap.firstChild && (successWrap.firstChild.nodeValue = '');
           successWrap.innerHTML = (files.length > 1
-              ? '✅ ' + files.length + ' photos envoyées ! Elles apparaîtront dans la '
-              : '✅ Photo envoyée ! Elle apparaîtra dans la ')
-            + '<a href="galerie.html" style="color:#047857;">galerie</a> dès qu\'un membre du bureau les aura validées.'
+              ? '✅ ' + files.length + ' fichiers envoyés, merci ! Les photos apparaîtront dans la '
+              : '✅ Envoi réussi, merci ! Les photos apparaîtront dans la ')
+            + '<a href="galerie.html" style="color:#047857;">galerie</a> dès qu\'un membre du bureau les aura validées ; les vidéos servent à nos montages.'
             + '<br><button id="photo-add-another" style="margin-top:8px;background:none;border:1.5px solid #047857;color:#047857;padding:6px 14px;border-radius:6px;cursor:pointer;font-weight:700;">Ajouter d\'autres photos</button>';
           successWrap.style.display = 'block';
           // re-bind le bouton "Ajouter d'autres" (nouveau noeud DOM)
           rebindAddAnother();
         } else if (successCount > 0) {
           progressBar.style.background = '#f59e0b';
-          statusText.innerHTML = successCount + '/' + files.length + ' photos envoyées. Une ou plusieurs ont échoué : '
+          statusText.innerHTML = successCount + '/' + files.length + ' fichiers envoyés. Une ou plusieurs ont échoué : '
             + (firstError && firstError.message ? firstError.message : 'erreur réseau');
           submitBtn.disabled = false;
         } else {
