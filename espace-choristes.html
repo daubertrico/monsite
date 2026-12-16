@@ -1062,12 +1062,20 @@
 
             <!-- Barre de progression -->
             <div id="photo-progress" style="display:none;margin-top:14px;">
-              <div style="background:#e0eaff;border-radius:999px;height:8px;overflow:hidden;">
+              <div style="display:flex;justify-content:space-between;align-items:baseline;margin-bottom:6px;">
+                <span id="photo-progress-file" style="font-size:0.85rem;color:#234;font-weight:600;"></span>
+                <span id="photo-progress-pct" style="font-size:1.1rem;color:#3981FF;font-weight:800;">0 %</span>
+              </div>
+              <div style="background:#e0eaff;border-radius:999px;height:14px;overflow:hidden;">
                 <div id="photo-progress-bar"
-                  style="height:100%;width:0%;background:linear-gradient(90deg,#3981FF,#8844aa);border-radius:999px;transition:width 0.4s ease;">
+                  style="height:100%;width:0%;background:linear-gradient(90deg,#3981FF,#8844aa);border-radius:999px;transition:width 0.3s linear;">
                 </div>
               </div>
               <p id="photo-status" style="font-size:0.9rem;color:#234;margin:8px 0 0 0;text-align:center;"></p>
+              <p id="photo-progress-detail" style="font-size:0.82rem;color:#555;margin:4px 0 0 0;text-align:center;"></p>
+              <p id="photo-progress-warn" style="font-size:0.82rem;color:#92400e;background:#fff7e6;border:1px solid #f5d08a;border-radius:8px;padding:6px 10px;margin:10px 0 0 0;text-align:center;">
+                ⏳ Envoi en cours : gardez cette page ouverte et l'écran allumé jusqu'à la fin.
+              </p>
             </div>
 
             <!-- Message succès -->
@@ -1797,30 +1805,76 @@
 
     // Envoi d'une vidéo par morceaux de 8 Mo (multiple de 256 Ko, exigé par Drive)
     var VIDEO_CHUNK = 8 * 1024 * 1024;
-    async function postGas(action, data) {
+    // Envoi au script Google avec suivi de progression (onSent(octetsEnvoyés, total))
+    function xhrPost(body, onSent) {
+      return new Promise(function(resolve, reject) {
+        var xhr = new XMLHttpRequest();
+        xhr.open('POST', PHOTOS_ENDPOINT);
+        xhr.setRequestHeader('Content-Type', 'application/x-www-form-urlencoded');
+        if (onSent && xhr.upload) {
+          xhr.upload.onprogress = function(ev) {
+            if (ev.lengthComputable) onSent(ev.loaded, ev.total);
+          };
+        }
+        xhr.onload = function() {
+          try {
+            var json = JSON.parse(xhr.responseText);
+            if (json.error) reject(new Error(json.error)); else resolve(json);
+          } catch (e) { reject(new Error('Réponse illisible du serveur')); }
+        };
+        xhr.onerror   = function() { reject(new Error('erreur réseau')); };
+        xhr.ontimeout = function() { reject(new Error('délai dépassé')); };
+        xhr.send(body);
+      });
+    }
+    async function postGas(action, data, onSent, onRetry) {
       var params = new URLSearchParams();
       params.set('action', action);
       params.set('data', JSON.stringify(data));
+      var body = params.toString();
       var lastErr = null;
       for (var attempt = 0; attempt < 3; attempt++) {
         try {
-          var res = await fetch(PHOTOS_ENDPOINT, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-            body: params.toString()
-          });
-          var json = await res.json();
-          if (json.error) throw new Error(json.error);
-          return json;
+          return await xhrPost(body, onSent);
         } catch (e) {
           lastErr = e;
+          if (onRetry && attempt < 2) onRetry(attempt + 1);
           await new Promise(function(r) { setTimeout(r, 1500 * (attempt + 1)); });
         }
       }
       throw lastErr;
     }
+
+    // Affichage de la progression
+    function fmtMo(n) { return (n / 1048576).toFixed(n < 10485760 ? 1 : 0).replace('.', ',') + ' Mo'; }
+    function fmtDuree(sec) {
+      if (!isFinite(sec) || sec < 0) return '';
+      sec = Math.round(sec);
+      if (sec < 60) return sec + ' s';
+      var m = Math.floor(sec / 60), r = sec % 60;
+      if (m < 60) return m + ' min' + (r ? ' ' + (r < 10 ? '0' : '') + r + ' s' : '');
+      return Math.floor(m / 60) + ' h ' + (m % 60) + ' min';
+    }
+    var _wakeLock = null;
+    async function garderEcranAllume(on) {
+      try {
+        if (on && 'wakeLock' in navigator && !_wakeLock) {
+          _wakeLock = await navigator.wakeLock.request('screen');
+          _wakeLock.addEventListener('release', function() { _wakeLock = null; });
+        } else if (!on && _wakeLock) { await _wakeLock.release(); _wakeLock = null; }
+      } catch (e) {}
+    }
+    var _envoiEnCours = false;
+    window.addEventListener('beforeunload', function(e) {
+      if (_envoiEnCours) { e.preventDefault(); e.returnValue = ''; }
+    });
+    document.addEventListener('visibilitychange', function() {
+      if (_envoiEnCours && document.visibilityState === 'visible') garderEcranAllume(true);
+    });
+    // onProgress(part 0..1, octetsEnvoyés, étape, nouvelEssai)
     async function uploadVideo(file, meta, onProgress) {
       if (file.size > 2 * 1024 * 1024 * 1024) throw new Error('Vidéo trop lourde (2 Go maximum)');
+      if (onProgress) onProgress(0, 0, 'Préparation de l\'envoi…');
       var start = await postGas('video_start', Object.assign({}, meta, {
         mimeType: file.type || 'video/mp4', size: file.size
       }));
@@ -1828,11 +1882,20 @@
       while (offset < file.size) {
         var end = Math.min(offset + VIDEO_CHUNK, file.size);
         var b64 = await blobToBase64(file.slice(offset, end));
+        var chunkLen = end - offset;
+        var base = offset;
         var r = await postGas('video_chunk', {
           uploadUrl: start.uploadUrl, start: offset, total: file.size, base64: b64
+        }, function(sent, total) {
+          // Le corps envoyé est plus gros que le morceau (base64) : on ramène à la taille réelle
+          var done = base + Math.min(chunkLen, chunkLen * sent / total);
+          if (onProgress) onProgress(done / file.size, done,
+            sent >= total ? 'Enregistrement dans le Drive…' : 'Envoi…');
+        }, function(n) {
+          if (onProgress) onProgress(base / file.size, base, 'Connexion instable, nouvel essai (' + n + '/2)…');
         });
         offset = end;
-        if (onProgress) onProgress(offset / file.size);
+        if (onProgress) onProgress(offset / file.size, offset, 'Envoi…');
         if (r.done) return r;
       }
       throw new Error('Envoi de la vidéo incomplet');
@@ -2065,6 +2128,22 @@
         progressWrap.style.display = 'block';
         successWrap.style.display  = 'none';
         progressBar.style.background = 'linear-gradient(90deg,#3981FF,#8844aa)';
+        progressBar.style.width = '0%';
+        var pctEl    = document.getElementById('photo-progress-pct');
+        var fileEl   = document.getElementById('photo-progress-file');
+        var detailEl = document.getElementById('photo-progress-detail');
+        var warnEl   = document.getElementById('photo-progress-warn');
+        if (warnEl) warnEl.style.display = 'block';
+        if (detailEl) detailEl.textContent = '';
+        statusText.textContent = 'Démarrage de l\'envoi…';
+        try { progressWrap.scrollIntoView({ behavior: 'smooth', block: 'center' }); } catch (e) {}
+        _envoiEnCours = true;
+        garderEcranAllume(true);
+        var setPct = function(v) {
+          v = Math.max(0, Math.min(100, v));
+          progressBar.style.width = v + '%';
+          if (pctEl) pctEl.textContent = Math.floor(v) + ' %';
+        };
 
         var sanitizedConcert = concertLabel.replace(/[^a-zA-Z0-9àâäéèêëïîôöùûüçœÀÂÄÉÈÊËÏÎÔÖÙÛÜÇŒ\s_-]/g, '');
         var successCount = 0;
@@ -2074,9 +2153,10 @@
           var file = files[i];
           var pct = function(part) {
             // part: 0..1 dans la photo courante ; on agrège sur les fichiers déjà traités
-            return Math.round(((i + part) / files.length) * 100);
+            return ((i + part) / files.length) * 100;
           };
 
+          if (fileEl) fileEl.textContent = (files.length > 1 ? 'Fichier ' + (i + 1) + '/' + files.length + ' · ' : '') + formatBytes(file.size);
           try {
             if ((file.type || '').indexOf('video/') === 0) {
               var ext = (file.name.split('.').pop() || 'mp4').toLowerCase().replace(/[^a-z0-9]/g, '') || 'mp4';
@@ -2087,24 +2167,36 @@
                 ensemble:     ensemble,
                 uploaderName: uploaderName,
                 description:  description
-              }, function(part) {
-                progressBar.style.width = pct(part) + '%';
-                statusText.textContent = 'Vidéo ' + (i + 1) + '/' + files.length + ' — envoi… ' + Math.round(part * 100) + ' %';
-              });
+              }, (function() {
+                var t0 = Date.now();
+                return function(part, sentBytes, etape) {
+                  setPct(pct(part));
+                  statusText.textContent = 'Vidéo ' + (i + 1) + '/' + files.length + ' — ' + (etape || 'Envoi…');
+                  if (detailEl) {
+                    var el = (Date.now() - t0) / 1000;
+                    var txt = fmtMo(sentBytes || 0) + ' sur ' + fmtMo(file.size);
+                    if (sentBytes > 0 && el > 3) {
+                      var reste = (file.size - sentBytes) / (sentBytes / el);
+                      if (reste > 1) txt += ' · environ ' + fmtDuree(reste) + ' restantes';
+                    }
+                    detailEl.textContent = txt;
+                  }
+                };
+              })());
               successCount++;
-              progressBar.style.width = pct(1) + '%';
+              setPct(pct(1));
               continue;
             }
 
-            progressBar.style.width = pct(0.05) + '%';
+            setPct(pct(0.05));
             statusText.textContent = 'Photo ' + (i + 1) + '/' + files.length + ' — compression…';
 
             var compressed = await compressImage(file, 1600, 0.72);
-            progressBar.style.width = pct(0.35) + '%';
+            setPct(pct(0.35));
             statusText.textContent  = 'Photo ' + (i + 1) + '/' + files.length + ' — encodage… (' + formatBytes(compressed.size) + ')';
 
             var base64 = await blobToBase64(compressed);
-            progressBar.style.width = pct(0.6) + '%';
+            setPct(pct(0.6));
             statusText.textContent  = 'Photo ' + (i + 1) + '/' + files.length + ' — envoi…';
 
             var params = new URLSearchParams();
@@ -2129,7 +2221,7 @@
             if (data.error) throw new Error(data.error);
 
             successCount++;
-            progressBar.style.width = pct(1) + '%';
+            setPct(pct(1));
           } catch (err) {
             console.error('Upload error photo ' + (i + 1), err);
             if (!firstError) firstError = err;
@@ -2138,6 +2230,10 @@
         }
 
         // Bilan
+        _envoiEnCours = false;
+        garderEcranAllume(false);
+        if (warnEl) warnEl.style.display = 'none';
+        if (detailEl) detailEl.textContent = '';
         if (successCount === files.length) {
           statusText.textContent = '';
           progressWrap.style.display = 'none';
