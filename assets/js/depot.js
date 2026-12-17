@@ -70,13 +70,15 @@
 
     var sel = $('concert-select');
     sel.innerHTML = '';
-    passes.slice(0, 15).forEach(function (c) {
+    var proposes = passes.filter(function (c) { return EVENEMENT_PROBABLE.test(c.summary); });
+    if (!proposes.length) proposes = passes;
+    proposes.slice(0, 15).forEach(function (c) {
       var o = document.createElement('option');
       o.value = c.id; o.textContent = c.summary + ' · ' + dateCourte(c.date);
       if (concert && c.id === concert.id) o.selected = true;
       sel.appendChild(o);
     });
-    if (concert && !passes.find(function (c) { return c.id === concert.id; })) {
+    if (concert && !proposes.slice(0, 15).find(function (c) { return c.id === concert.id; })) {
       var o2 = document.createElement('option');
       o2.value = concert.id; o2.textContent = concert.summary + ' · ' + dateCourte(concert.date); o2.selected = true;
       sel.insertBefore(o2, sel.firstChild);
