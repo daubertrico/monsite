@@ -1811,11 +1811,8 @@
         var xhr = new XMLHttpRequest();
         xhr.open('POST', PHOTOS_ENDPOINT);
         xhr.setRequestHeader('Content-Type', 'application/x-www-form-urlencoded');
-        if (onSent && xhr.upload) {
-          xhr.upload.onprogress = function(ev) {
-            if (ev.lengthComputable) onSent(ev.loaded, ev.total);
-          };
-        }
+        // Pas d'écouteur de progression ici : il déclencherait une requête de
+        // vérification (CORS) que le script Google refuse.
         xhr.onload = function() {
           try {
             var json = JSON.parse(xhr.responseText);

@@ -167,7 +167,8 @@
       var xhr = new XMLHttpRequest();
       xhr.open('POST', PHOTOS_ENDPOINT);
       xhr.setRequestHeader('Content-Type', 'application/x-www-form-urlencoded');
-      if (onSent && xhr.upload) xhr.upload.onprogress = function (ev) { if (ev.lengthComputable) onSent(ev.loaded, ev.total); };
+      // Pas d'écouteur de progression ici : il déclencherait une requête de
+      // vérification (CORS) que le script Google refuse.
       xhr.onload = function () {
         try { var j = JSON.parse(xhr.responseText); if (j.error) reject(new Error(j.error)); else resolve(j); }
         catch (e) { reject(new Error('réponse illisible')); }
@@ -225,9 +226,8 @@
     onProgress(0.05, 'Préparation…');
     var blob = await compresser(file, 1600, 0.75);
     var b64 = await enBase64(blob);
-    await postGas('upload_photo', Object.assign({}, meta, { base64: b64, mimeType: 'image/jpeg' }), function (s, t) {
-      onProgress(0.1 + 0.85 * s / t, 'Envoi…');
-    });
+    onProgress(0.3, 'Envoi…');
+    await postGas('upload_photo', Object.assign({}, meta, { base64: b64, mimeType: 'image/jpeg' }));
     onProgress(1, 'Envoyée');
   }
 
