@@ -400,6 +400,15 @@
     await Promise.all([ouvrier(), ouvrier(), ouvrier()]);
 
     enCours = false; ecranAllume(false);
+    // Prévient Vincent par mail (sans bloquer la personne si ça échoue)
+    if (ok) {
+      try {
+        var pn = new URLSearchParams();
+        pn.set('action', 'depot_notif');
+        pn.set('data', JSON.stringify({ uploaderName: nom, concert: concert.label, ensemble: ENSEMBLE }));
+        xhrPost(pn.toString()).catch(function () {});
+      } catch (e) {}
+    }
     $('progression').hidden = true;
     $('fin').hidden = false;
     if (!ratees.length) {

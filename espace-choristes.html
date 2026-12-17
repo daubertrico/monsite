@@ -2379,6 +2379,12 @@
 
         // Bilan
         _envoiEnCours = false;
+        // Prévient Vincent par mail (sans bloquer si ça échoue)
+        if (successCount > 0) {
+          try {
+            postGas('depot_notif', { uploaderName: uploaderName, concert: concertLabel, ensemble: ensemble }).catch(function () {});
+          } catch (e) {}
+        }
         garderEcranAllume(false);
         if (warnEl) warnEl.style.display = 'none';
         if (detailEl) detailEl.textContent = '';
