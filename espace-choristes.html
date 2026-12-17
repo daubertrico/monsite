@@ -1074,7 +1074,7 @@
               <p id="photo-status" style="font-size:0.9rem;color:#234;margin:8px 0 0 0;text-align:center;"></p>
               <p id="photo-progress-detail" style="font-size:0.82rem;color:#555;margin:4px 0 0 0;text-align:center;"></p>
               <p id="photo-progress-warn" style="font-size:0.82rem;color:#92400e;background:#fff7e6;border:1px solid #f5d08a;border-radius:8px;padding:6px 10px;margin:10px 0 0 0;text-align:center;">
-                ⏳ Envoi en cours : gardez cette page ouverte et l'écran allumé jusqu'à la fin.
+                ⏳ Envoi en cours : gardez cette page ouverte jusqu'à la fin. Si la connexion coupe, l'envoi reprend tout seul là où il s'était arrêté.
               </p>
             </div>
 
@@ -1872,7 +1872,156 @@
       if (_envoiEnCours && document.visibilityState === 'visible') garderEcranAllume(true);
     });
     // onProgress(part 0..1, octetsEnvoyés, étape, nouvelEssai)
+    // ---- Envoi DIRECT vers Drive (rapide) avec reprise automatique ----
+    // Le script Google ouvre la session d'envoi ; le navigateur envoie ensuite
+    // les morceaux directement à Drive. En cas de coupure réseau, on demande à
+    // Drive où il en est et on reprend à cet endroit. La session est gardée
+    // quelques jours : renvoyer la même vidéo après un rechargement reprend aussi.
+    var VIDEO_DIRECT_CHUNK = 8 * 1024 * 1024; // multiple de 256 Ko (exigé par Drive)
+    function cleSessionVideo(file, meta) {
+      return 'envoiVideo:' + (meta.ensemble || '') + ':' + file.name + ':' + file.size;
+    }
+    function lireSessionVideo(k) {
+      try {
+        var s = JSON.parse(localStorage.getItem(k) || 'null');
+        if (s && s.uploadUrl && Date.now() - s.t < 5 * 24 * 3600 * 1000) return s;
+      } catch (e) {}
+      return null;
+    }
+    function ecrireSessionVideo(k, s) { try { localStorage.setItem(k, JSON.stringify(s)); } catch (e) {} }
+    function oublierSessionVideo(k) { try { localStorage.removeItem(k); } catch (e) {} }
+
+    function putMorceauVideo(url, blob, start, total, onSent) {
+      return new Promise(function(resolve, reject) {
+        var xhr = new XMLHttpRequest();
+        xhr.open('PUT', url);
+        xhr.setRequestHeader('Content-Range', 'bytes ' + start + '-' + (start + blob.size - 1) + '/' + total);
+        if (xhr.upload && onSent) {
+          xhr.upload.onprogress = function(ev) { onSent(Math.min(ev.loaded, blob.size)); };
+        }
+        xhr.onload = function() {
+          resolve({ status: xhr.status, range: xhr.getResponseHeader('Range') || '', text: xhr.responseText || '' });
+        };
+        xhr.onerror   = function() { reject(new Error('réseau')); };
+        xhr.ontimeout = function() { reject(new Error('réseau')); };
+        xhr.onabort   = function() { reject(new Error('réseau')); };
+        xhr.send(blob);
+      });
+    }
+    function attendreReseau(ms) {
+      return new Promise(function(resolve) {
+        if (navigator.onLine === false) {
+          var f = function() { window.removeEventListener('online', f); setTimeout(resolve, 1500); };
+          window.addEventListener('online', f);
+        } else {
+          setTimeout(resolve, ms);
+        }
+      });
+    }
+    function erreurExpiree() {
+      var e = new Error('La session d\'envoi a expiré : relancez l\'envoi de cette vidéo.');
+      e.expiree = true;
+      return e;
+    }
+
+    async function uploadVideoDirect(file, meta, onProgress) {
+      var key = cleSessionVideo(file, meta);
+      var sess = lireSessionVideo(key);
+      var offset = 0, fileId = null;
+
+      if (sess) {
+        onProgress(0, 0, 'Reprise de l\'envoi précédent…');
+        try {
+          var st0 = await postGas('video_status', { uploadUrl: sess.uploadUrl, total: file.size });
+          if (st0.expired) { sess = null; oublierSessionVideo(key); }
+          else if (st0.done) { fileId = st0.fileId; offset = file.size; }
+          else { offset = st0.received || 0; }
+        } catch (e) { sess = null; oublierSessionVideo(key); }
+      }
+      if (!sess) {
+        onProgress(0, 0, 'Préparation de l\'envoi…');
+        var start = await postGas('video_start_direct', Object.assign({}, meta, {
+          mimeType: file.type || 'video/mp4', size: file.size, origin: location.origin
+        }));
+        sess = { uploadUrl: start.uploadUrl, filename: start.filename || meta.filename, t: Date.now() };
+        ecrireSessionVideo(key, sess);
+        offset = 0;
+      }
+
+      var echecs = 0;
+      while (!fileId && offset < file.size) {
+        var end = Math.min(offset + VIDEO_DIRECT_CHUNK, file.size);
+        var base = offset;
+        try {
+          var r = await putMorceauVideo(sess.uploadUrl, file.slice(offset, end), offset, file.size, function(sent) {
+            onProgress((base + sent) / file.size, base + sent, 'Envoi…');
+          });
+          if (r.status === 308) {
+            var m = /bytes=0-(\d+)/.exec(r.range);
+            offset = m ? Number(m[1]) + 1 : end;
+            echecs = 0;
+          } else if (r.status === 200 || r.status === 201) {
+            var j = {};
+            try { j = JSON.parse(r.text); } catch (e) {}
+            fileId = j.id || null;
+            offset = file.size;
+            if (!fileId) {
+              var st1 = await postGas('video_status', { uploadUrl: sess.uploadUrl, total: file.size });
+              fileId = st1.fileId || null;
+            }
+          } else if (r.status === 404 || r.status === 410) {
+            oublierSessionVideo(key);
+            throw erreurExpiree();
+          } else {
+            throw new Error('Drive ' + r.status);
+          }
+          onProgress(offset / file.size, offset, 'Envoi…');
+        } catch (e) {
+          if (e.expiree) throw e;
+          echecs++;
+          if (echecs > 40) {
+            throw new Error('Connexion trop instable. Rechargez la page et renvoyez la même vidéo : l\'envoi reprendra là où il s\'est arrêté.');
+          }
+          var attente = Math.min(30000, 2000 * echecs);
+          onProgress(offset / file.size, offset, navigator.onLine === false
+            ? 'Pas de réseau : l\'envoi reprendra tout seul dès le retour de la connexion…'
+            : 'Connexion interrompue, reprise dans ' + Math.round(attente / 1000) + ' s…');
+          await attendreReseau(attente);
+          try {
+            var st2 = await postGas('video_status', { uploadUrl: sess.uploadUrl, total: file.size });
+            if (st2.expired) { oublierSessionVideo(key); throw erreurExpiree(); }
+            if (st2.done) { fileId = st2.fileId; offset = file.size; }
+            else { offset = st2.received || 0; }
+            onProgress(offset / file.size, offset, 'Reprise de l\'envoi…');
+          } catch (e2) {
+            if (e2.expiree) throw e2;
+            // toujours pas de réseau : on retente au tour suivant
+          }
+        }
+      }
+
+      onProgress(1, file.size, 'Enregistrement dans le Drive…');
+      var fin = await postGas('video_finish', Object.assign({}, meta, { fileId: fileId, filename: sess.filename }));
+      oublierSessionVideo(key);
+      return fin;
+    }
+
+    // Envoi d'une vidéo : direct vers Drive, ou relais par le script en secours
     async function uploadVideo(file, meta, onProgress) {
+      if (file.size > 2 * 1024 * 1024 * 1024) throw new Error('Vidéo trop lourde (2 Go maximum)');
+      var direct = true;
+      try {
+        // On vérifie que l'ouverture directe fonctionne sur ce site
+        return await uploadVideoDirect(file, meta, onProgress);
+      } catch (e) {
+        if (e.expiree || /instable|Vidéo trop lourde/.test(e.message || '')) throw e;
+        if (lireSessionVideo(cleSessionVideo(file, meta))) throw e; // envoi direct entamé : pas de bascule
+        direct = false;
+      }
+      if (!direct) return uploadVideoRelais(file, meta, onProgress);
+    }
+
+    async function uploadVideoRelais(file, meta, onProgress) {
       if (file.size > 2 * 1024 * 1024 * 1024) throw new Error('Vidéo trop lourde (2 Go maximum)');
       if (onProgress) onProgress(0, 0, 'Préparation de l\'envoi…');
       var start = await postGas('video_start', Object.assign({}, meta, {
@@ -2168,15 +2317,17 @@
                 uploaderName: uploaderName,
                 description:  description
               }, (function() {
-                var t0 = Date.now();
+                var t0 = null, b0 = 0;
                 return function(part, sentBytes, etape) {
                   setPct(pct(part));
                   statusText.textContent = 'Vidéo ' + (i + 1) + '/' + files.length + ' — ' + (etape || 'Envoi…');
                   if (detailEl) {
+                    // Débit mesuré depuis le début (ou la reprise) de l'envoi
+                    if (t0 === null || sentBytes < b0) { t0 = Date.now(); b0 = sentBytes || 0; }
                     var el = (Date.now() - t0) / 1000;
                     var txt = fmtMo(sentBytes || 0) + ' sur ' + fmtMo(file.size);
-                    if (sentBytes > 0 && el > 3) {
-                      var reste = (file.size - sentBytes) / (sentBytes / el);
+                    if (sentBytes > b0 && el > 3 && !/Connexion|réseau/.test(etape || '')) {
+                      var reste = (file.size - sentBytes) / ((sentBytes - b0) / el);
                       if (reste > 1) txt += ' · environ ' + fmtDuree(reste) + ' restantes';
                     }
                     detailEl.textContent = txt;
