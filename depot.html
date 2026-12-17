@@ -1,0 +1,128 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<meta name="robots" content="noindex">
+<title>Vos photos et vidéos · La Voix Libre</title>
+<meta name="description" content="Envoyez en 30 secondes vos photos et vidéos du concert, en qualité d'origine.">
+<meta property="og:type" content="website">
+<meta property="og:title" content="📷 Partagez vos photos et vidéos du concert !">
+<meta property="og:description" content="Envoyez en 30 secondes vos photos et vidéos du concert, en qualité d'origine.">
+<meta property="og:url" content="https://chanterlavoixlibre.fr/depot.html">
+<meta property="og:image" content="https://chanterlavoixlibre.fr/assets/images/depot-lvl-apercu.jpg">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="theme-color" content="#8844AA">
+<link rel="icon" href="assets/images/logo.png" type="image/png">
+<link rel="apple-touch-icon" href="assets/images/logo.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Lobster&family=Montserrat:wght@400;600;700;800&display=swap" rel="stylesheet">
+<style>
+:root { --titre:'Lobster';--texte:'Montserrat';--encre:#2A1433;--fond:#f7f1fa;--bandeau:linear-gradient(135deg,#FF6699,#8844AA);--titre-couleur:#fff;--pastille:#fff;--accent:#8844AA;--clair:#f3e8fa;--bord:#e2cfee;--doux:#7a6587;--bouton:linear-gradient(90deg,#FF6699,#8844AA);--bouton-texte:#fff;--pied:#7a6587; }
+* { box-sizing: border-box; }
+html, body { margin: 0; }
+body {
+  font-family: var(--texte), system-ui, sans-serif; color: var(--encre);
+  background: var(--fond); min-height: 100vh; -webkit-text-size-adjust: 100%;
+}
+.haut { background: var(--bandeau); color: #fff; padding: 22px 20px 64px; text-align: center; position: relative; overflow: hidden; }
+
+.haut img.logo { width: 64px; height: 64px; border-radius: 50%; background: var(--pastille); padding: 4px; box-shadow: 0 2px 10px rgba(0,0,0,.2); position: relative; }
+.haut h1 { font-family: var(--titre); font-weight: 400; font-size: 2rem; line-height: 1.1; margin: 10px 0 4px; position: relative; color: var(--titre-couleur); }
+.haut p { margin: 0; opacity: .92; font-size: .95rem; position: relative; }
+main { max-width: 520px; margin: -44px auto 0; padding: 0 14px 40px; position: relative; }
+.carte { background: #fff; border-radius: 18px; padding: 18px; box-shadow: 0 6px 24px rgba(0,0,0,.12); margin-bottom: 14px; }
+.concert { display: flex; align-items: center; gap: 12px; }
+.concert .ic { font-size: 1.6rem; }
+.concert .txt { flex: 1; min-width: 0; }
+.concert small { display: block; text-transform: uppercase; letter-spacing: .06em; font-size: .7rem; color: var(--doux); font-weight: 700; }
+#concert-nom { font-weight: 700; font-size: 1.05rem; display: block; }
+#concert-date { color: var(--doux); font-size: .9rem; }
+.lien { background: none; border: 0; color: var(--accent); font-weight: 700; font-size: .85rem; padding: 6px; cursor: pointer; font-family: inherit; }
+#concert-choix select { width: 100%; margin-top: 12px; padding: 12px; border-radius: 10px; border: 1.5px solid var(--bord); font-size: 1rem; font-family: inherit; background: #fff; }
+label.titre { display: block; font-weight: 700; margin-bottom: 8px; }
+#nom { width: 100%; padding: 14px; font-size: 1.05rem; border-radius: 12px; border: 1.5px solid var(--bord); font-family: inherit; }
+#nom:focus { outline: none; border-color: var(--accent); }
+.choisir { display: flex; align-items: center; justify-content: center; gap: 10px; width: 100%; padding: 22px 14px; border-radius: 16px; border: 2px dashed var(--accent); background: var(--clair); color: var(--accent); font-weight: 800; font-size: 1.1rem; cursor: pointer; text-align: center; }
+.choisir span.ic { font-size: 1.7rem; }
+#fichiers { position: absolute; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
+#apercus { display: grid; grid-template-columns: repeat(auto-fill, minmax(92px, 1fr)); gap: 8px; margin-top: 12px; }
+.apercu { position: relative; aspect-ratio: 1; border-radius: 10px; overflow: hidden; background: #eee; }
+.apercu img, .apercu video { width: 100%; height: 100%; object-fit: cover; display: block; }
+.apercu .badge { position: absolute; left: 6px; bottom: 6px; background: rgba(0,0,0,.6); color: #fff; border-radius: 999px; font-size: .7rem; padding: 2px 7px; }
+.apercu .retirer { position: absolute; top: 4px; right: 4px; width: 28px; height: 28px; border-radius: 50%; border: 0; background: rgba(0,0,0,.55); color: #fff; font-size: 1.1rem; line-height: 1; cursor: pointer; }
+.apercu .etat { position: absolute; inset: auto 0 0 auto; margin: 6px; background: var(--accent); color: #fff; font-weight: 800; font-size: .75rem; border-radius: 999px; padding: 2px 7px; }
+.apercu .etat:empty { display: none; }
+#resume { text-align: center; color: var(--doux); font-size: .9rem; margin: 10px 0 0; }
+#aide-nom { color: #b45309; font-size: .88rem; text-align: center; margin: 10px 0 0; }
+#envoyer { width: 100%; padding: 18px; border: 0; border-radius: 16px; background: var(--bouton); color: var(--bouton-texte); font-weight: 800; font-size: 1.15rem; cursor: pointer; font-family: inherit; box-shadow: 0 6px 16px rgba(0,0,0,.18); }
+#envoyer:disabled { opacity: .45; box-shadow: none; cursor: default; }
+.note { text-align: center; font-size: .8rem; color: var(--doux); margin: 12px 6px 0; line-height: 1.45; }
+#progression .tete { display: flex; justify-content: space-between; align-items: baseline; }
+#pourcent { font-size: 2rem; font-weight: 800; color: var(--accent); }
+.rail { height: 16px; border-radius: 999px; background: var(--clair); overflow: hidden; margin: 8px 0 10px; }
+#barre { height: 100%; width: 0; background: var(--bouton); border-radius: 999px; transition: width .3s linear; }
+#etape { font-weight: 700; }
+#detail { color: var(--doux); font-size: .88rem; margin-top: 4px; }
+.attention { margin-top: 14px; background: #fff7e6; border: 1px solid #f5d08a; color: #92400e; border-radius: 12px; padding: 10px 12px; font-size: .86rem; text-align: center; }
+#fin { text-align: center; }
+#fin .grand { font-size: 3rem; }
+#fin-titre { font-family: var(--titre); font-weight: 400; font-size: 2rem; margin: 6px 0; color: var(--accent); }
+.secondaire { display: block; width: 100%; margin-top: 10px; padding: 14px; border-radius: 14px; border: 2px solid var(--accent); background: #fff; color: var(--accent); font-weight: 800; font-size: 1rem; cursor: pointer; font-family: inherit; }
+footer { text-align: center; font-size: .8rem; color: var(--pied); padding: 8px 0 24px; }
+footer a { color: inherit; }
+[hidden] { display: none !important; }
+</style>
+</head>
+<body data-ensemble="chorale">
+<header class="haut">
+  <img class="logo" src="assets/images/logo.png" alt="La Voix Libre">
+  <h1>Vos photos & vidéos</h1>
+  <p>du concert, en 3 gestes</p>
+</header>
+<main>
+  <div id="formulaire">
+    <section class="carte">
+      <div class="concert">
+        <span class="ic">🎶</span>
+        <div class="txt"><small>Concert</small><span id="concert-nom">Chargement…</span><span id="concert-date"></span></div>
+        <button type="button" class="lien" id="changer-concert">Changer</button>
+      </div>
+      <div id="concert-choix" hidden><select id="concert-select" aria-label="Choisir le concert"></select></div>
+    </section>
+    <section class="carte">
+      <label class="titre" for="nom">Votre prénom et nom</label>
+      <input id="nom" type="text" autocomplete="name" placeholder="Ex. : Camille Martin">
+    </section>
+    <section class="carte">
+      <label class="choisir" for="fichiers"><span class="ic">📷</span><span id="choisir-texte">Choisir mes photos et vidéos</span></label>
+      <input id="fichiers" type="file" accept="image/*,video/*" multiple>
+      <div id="apercus"></div>
+      <p id="resume"></p>
+      <p id="aide-nom" hidden>Indiquez votre prénom juste au-dessus pour pouvoir envoyer.</p>
+    </section>
+    <button id="envoyer" type="button" disabled>Envoyer</button>
+    <p class="note">Qualité d'origine conservée, jusqu'à 2 Go par vidéo. Vos fichiers sont vus par l'équipe avant toute publication.</p>
+  </div>
+
+  <section class="carte" id="progression" hidden>
+    <div class="tete"><span id="etape">Préparation…</span><span id="pourcent">0 %</span></div>
+    <div class="rail"><div id="barre"></div></div>
+    <div id="detail"></div>
+    <div class="attention">Gardez cette page ouverte jusqu'à la fin. Si le réseau coupe, l'envoi reprend tout seul.</div>
+  </section>
+
+  <section class="carte" id="fin" hidden>
+    <div class="grand">🎉</div>
+    <h2 id="fin-titre">Merci !</h2>
+    <p id="fin-texte"></p>
+    <button type="button" class="secondaire" id="reessayer" hidden>Réessayer</button>
+    <button type="button" class="secondaire" id="encore">Envoyer d'autres photos ou vidéos</button>
+  </section>
+</main>
+<footer>La Voix Libre · <a href="https://chanterlavoixlibre.fr">chanterlavoixlibre.fr</a> · @chanterlavoixlibre</footer>
+<script src="assets/js/depot.js?v=20261217a"></script>
+</body>
+</html>
