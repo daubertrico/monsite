@@ -178,14 +178,19 @@
       xhr.send(body);
     });
   }
-  async function postGas(action, data, onSent) {
+  async function postGas(action, data, onSent, onRetry) {
     var p = new URLSearchParams();
     p.set('action', action);
     p.set('data', JSON.stringify(data));
     var body = p.toString(), err = null;
-    for (var essai = 0; essai < 4; essai++) {
+    for (var essai = 0; essai < 25; essai++) {
       try { return await xhrPost(body, onSent); }
-      catch (e) { err = e; if (!/réseau|illisible/.test(e.message)) throw e; await attendreReseau(2000 * (essai + 1)); }
+      catch (e) {
+        err = e;
+        if (!/réseau|illisible/.test(e.message)) throw e;
+        if (onRetry) onRetry(essai + 1);
+        await attendreReseau(Math.min(20000, 2000 * (essai + 1)));
+      }
     }
     throw err;
   }
@@ -224,10 +229,17 @@
   }
   async function envoyerPhoto(file, meta, onProgress) {
     onProgress(0.05, 'Préparation…');
-    var blob = await compresser(file, 1600, 0.75);
+    var blob, mime = 'image/jpeg';
+    try { blob = await compresser(file, 1600, 0.75); }
+    catch (e) {
+      if (file.size > 25 * 1024 * 1024) throw e;
+      blob = file; mime = file.type || 'image/heic';   // envoyée telle quelle
+    }
     var b64 = await enBase64(blob);
     onProgress(0.3, 'Envoi…');
-    await postGas('upload_photo', Object.assign({}, meta, { base64: b64, mimeType: 'image/jpeg' }));
+    await postGas('upload_photo', Object.assign({}, meta, { base64: b64, mimeType: mime }), null, function () {
+      onProgress(0.3, navigator.onLine === false ? 'Pas de réseau : reprise dès son retour…' : 'Connexion coupée, nouvel essai…');
+    });
     onProgress(1, 'Envoyée');
   }
 
@@ -321,57 +333,70 @@
   window.addEventListener('beforeunload', function (e) { if (enCours) { e.preventDefault(); e.returnValue = ''; } });
   document.addEventListener('visibilitychange', function () { if (enCours && document.visibilityState === 'visible') ecranAllume(true); });
 
-  // ---------- Envoi global ----------
+  // ---------- Envoi global (3 fichiers à la fois) ----------
   async function toutEnvoyer() {
     var nom = $('nom').value.trim();
     if (!nom || !concert || !fichiers.length) return;
     enCours = true; ecranAllume(true);
     $('formulaire').hidden = true;
+    $('fin').hidden = true;
     $('progression').hidden = false;
-    $('progression').scrollIntoView({ behavior: 'smooth', block: 'start' });
+    window.scrollTo({ top: 0, behavior: 'smooth' });
 
-    var poidsTotal = fichiers.reduce(function (a, f) { return a + f.size; }, 0);
-    var poidsFaits = 0, ok = 0, ratees = [];
-    var t0 = Date.now(), octetsMesure = 0;
+    var liste = fichiers.slice();
+    var n = liste.length;
+    var poidsTotal = liste.reduce(function (a, f) { return a + f.size; }, 0);
+    var parts = liste.map(function () { return 0; });
+    var etapes = liste.map(function () { return ''; });
+    var termines = 0, ok = 0, ratees = [];
+    var t0 = Date.now();
     var concertSansSignes = concert.label.replace(/[^a-zA-Z0-9àâäéèêëïîôöùûüçœÀÂÄÉÈÊËÏÎÔÖÙÛÜÇŒ\s_-]/g, '');
+    var base = Date.now();
 
-    for (var i = 0; i < fichiers.length; i++) {
-      var f = fichiers[i], v = estVideo(f);
+    function rafraichir() {
+      var fait = 0;
+      liste.forEach(function (f, i) { fait += f.size * parts[i]; });
+      var pct = poidsTotal ? Math.min(100, fait / poidsTotal * 100) : 0;
+      $('barre').style.width = pct + '%';
+      $('pourcent').textContent = Math.floor(pct) + ' %';
+      var souci = etapes.find(function (e) { return /coup|réseau|Reprise/.test(e); });
+      var txt = souci || (n > 1 ? termines + ' sur ' + n + ' envoyé' + (termines > 1 ? 's' : '') : (etapes[0] || 'Envoi…'));
+      $('etape').textContent = txt;
+      var ecoule = (Date.now() - t0) / 1000;
+      var det = fmtMo(fait) + ' sur ' + fmtMo(poidsTotal);
+      if (!souci && fait > 1048576 && ecoule > 4 && pct < 99) {
+        var reste = (poidsTotal - fait) / (fait / ecoule);
+        if (reste > 2) det += ' · environ ' + fmtDuree(reste) + ' restantes';
+      }
+      $('detail').textContent = det;
+    }
+
+    async function traiter(i) {
+      var f = liste[i], v = estVideo(f);
       var ext = v ? ((f.name.split('.').pop() || 'mp4').toLowerCase().replace(/[^a-z0-9]/g, '') || 'mp4') : 'jpg';
       var meta = {
-        filename: concertSansSignes + '_' + Date.now() + '_' + (i + 1) + '.' + ext,
+        filename: concertSansSignes + '_' + (base + i) + '_' + (i + 1) + '.' + ext,
         concert: concert.label, eventId: concert.id, ensemble: ENSEMBLE,
         uploaderName: nom, description: 'Dépôt express'
       };
-      var maj = (function (f, i) {
-        return function (part, octets, etape) {
-          var fait = poidsFaits + f.size * part;
-          var pct = poidsTotal ? Math.min(100, fait / poidsTotal * 100) : 0;
-          $('barre').style.width = pct + '%';
-          $('pourcent').textContent = Math.floor(pct) + ' %';
-          $('etape').textContent = (fichiers.length > 1 ? 'Fichier ' + (i + 1) + ' sur ' + fichiers.length + ' · ' : '') + (etape || 'Envoi…');
-          var ecoule = (Date.now() - t0) / 1000;
-          var txt = fmtMo(fait) + ' sur ' + fmtMo(poidsTotal);
-          if (fait > octetsMesure + 1048576 && ecoule > 4 && !/coup|réseau/.test(etape || '')) {
-            var reste = (poidsTotal - fait) / (fait / ecoule);
-            if (reste > 2) txt += ' · environ ' + fmtDuree(reste) + ' restantes';
-          }
-          $('detail').textContent = txt;
-          var e = document.querySelector('#apercu-' + i + ' .etat');
-          if (e) e.textContent = Math.floor(part * 100) + ' %';
-        };
-      })(f, i);
       try {
-        if (v) await envoyerVideo(f, meta, function (part, octets, etape) { maj(part, octets, etape); });
-        else await envoyerPhoto(f, meta, function (part, etape) { maj(part, 0, etape); });
+        if (v) await envoyerVideo(f, meta, function (part, octets, etape) { parts[i] = part; etapes[i] = etape || ''; rafraichir(); });
+        else await envoyerPhoto(f, meta, function (part, etape) { parts[i] = part; etapes[i] = etape || ''; rafraichir(); });
         ok++;
-        var e1 = document.querySelector('#apercu-' + i + ' .etat'); if (e1) e1.textContent = '✓';
       } catch (err) {
         ratees.push({ f: f, msg: err.message || 'erreur' });
-        var e2 = document.querySelector('#apercu-' + i + ' .etat'); if (e2) e2.textContent = '!';
       }
-      poidsFaits += f.size;
+      parts[i] = 1; etapes[i] = ''; termines++;
+      rafraichir();
     }
+
+    var prochain = 0;
+    async function ouvrier() {
+      while (prochain < n) { var i = prochain++; await traiter(i); }
+    }
+    rafraichir();
+    await Promise.all([ouvrier(), ouvrier(), ouvrier()]);
+
     enCours = false; ecranAllume(false);
     $('progression').hidden = true;
     $('fin').hidden = false;
@@ -385,6 +410,7 @@
       fichiers = ratees.map(function (r) { return r.f; });
     }
     $('reessayer').hidden = !ratees.length;
+    window.scrollTo({ top: 0, behavior: 'smooth' });
   }
 
   // ---------- Démarrage ----------
@@ -392,11 +418,26 @@
     initNom();
     initConcert();
     $('fichiers').addEventListener('change', function () {
-      Array.prototype.forEach.call(this.files, function (f) {
+      ajouter(this.files);
+      this.value = '';
+    });
+    function ajouter(liste) {
+      Array.prototype.forEach.call(liste, function (f) {
+        if (!/^(image|video)\//.test(f.type || '') && !/\.(jpe?g|png|heic|heif|webp|mov|mp4|m4v|3gp|webm|mkv)$/i.test(f.name || '')) return;
         if (!fichiers.find(function (x) { return x.name === f.name && x.size === f.size; })) fichiers.push(f);
       });
-      this.value = '';
       afficherFichiers();
+    }
+    var zone = document.querySelector('.choisir');
+    ['dragenter', 'dragover'].forEach(function (t) {
+      document.addEventListener(t, function (e) { e.preventDefault(); zone.classList.add('survol'); });
+    });
+    ['dragleave', 'drop'].forEach(function (t) {
+      document.addEventListener(t, function (e) { e.preventDefault(); if (t === 'drop' || !e.relatedTarget) zone.classList.remove('survol'); });
+    });
+    document.addEventListener('drop', function (e) {
+      if (enCours || !e.dataTransfer) return;
+      ajouter(e.dataTransfer.files);
     });
     $('changer-concert').addEventListener('click', function () { $('concert-choix').hidden = !$('concert-choix').hidden; });
     $('envoyer').addEventListener('click', toutEnvoyer);

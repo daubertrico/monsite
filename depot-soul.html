@@ -28,7 +28,7 @@ body {
   background: var(--fond); min-height: 100vh; -webkit-text-size-adjust: 100%;
 }
 .haut { background: var(--bandeau); color: #fff; padding: 22px 20px 64px; text-align: center; position: relative; overflow: hidden; }
-.haut::after{content:'';position:absolute;right:-40px;top:-10px;width:220px;height:120px;background:repeating-linear-gradient(135deg,#E9BA60 0 14px,transparent 14px 22px,#CB7F48 22px 36px,transparent 36px 44px,#B8553A 44px 58px,transparent 58px 400px);opacity:.85;transform:rotate(0deg);}
+.haut::after{content:'';position:absolute;right:-95px;top:-25px;width:200px;height:110px;background:repeating-linear-gradient(135deg,#E9BA60 0 14px,transparent 14px 22px,#CB7F48 22px 36px,transparent 36px 44px,#B8553A 44px 58px,transparent 58px 400px);opacity:.85;transform:rotate(0deg);}
 .haut img.logo { width: 64px; height: 64px; border-radius: 50%; background: var(--pastille); padding: 4px; box-shadow: 0 2px 10px rgba(0,0,0,.2); position: relative; }
 .haut h1 { font-family: var(--titre); font-weight: 400; font-size: 2rem; line-height: 1.1; margin: 10px 0 4px; position: relative; color: var(--titre-couleur); }
 .haut p { margin: 0; opacity: .92; font-size: .95rem; position: relative; }
@@ -47,6 +47,7 @@ label.titre { display: block; font-weight: 700; margin-bottom: 8px; }
 #nom:focus { outline: none; border-color: var(--accent); }
 .choisir { display: flex; align-items: center; justify-content: center; gap: 10px; width: 100%; padding: 22px 14px; border-radius: 16px; border: 2px dashed var(--accent); background: var(--clair); color: var(--accent); font-weight: 800; font-size: 1.1rem; cursor: pointer; text-align: center; }
 .choisir span.ic { font-size: 1.7rem; }
+.choisir.survol { background: var(--accent); color: #fff; }
 #fichiers { position: absolute; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
 #apercus { display: grid; grid-template-columns: repeat(auto-fill, minmax(92px, 1fr)); gap: 8px; margin-top: 12px; }
 .apercu { position: relative; aspect-ratio: 1; border-radius: 10px; overflow: hidden; background: #eee; }
@@ -123,6 +124,6 @@ footer a { color: inherit; }
   </section>
 </main>
 <footer>S.O.U.L. · <a href="https://soulrennes.fr">soulrennes.fr</a> · @soul.rennes</footer>
-<script src="assets/js/depot.js?v=20261217b"></script>
+<script src="assets/js/depot.js?v=20261217c"></script>
 </body>
 </html>
